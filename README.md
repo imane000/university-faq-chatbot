@@ -85,7 +85,7 @@ cd backend
 
 Dans un second terminal, depuis `frontend` : `npm ci`, puis `npm run dev`.
 
-## Vérifier une vraie réponse
+## Exemple d’utilisation
 
 Dans l’interface, poser : **« Comment consulter les notes ? »**.
 La FAQ incluse indique de consulter l’espace étudiant avec son identifiant et
@@ -110,6 +110,7 @@ Sous Windows, depuis la racine :
 cd backend
 ..\.venv\Scripts\python.exe -m unittest discover -s tests -v
 cd ..\frontend
+npm ci
 npm test
 npm run lint
 npm run build
@@ -155,22 +156,3 @@ frontend/
 | Modèle refusé par Groq | Mettre un modèle disponible dans `GROQ_MODEL`, puis redémarrer. |
 | Connexion au serveur impossible | Vérifier le backend sur le port 8000. |
 | Port 5173 occupé | Fermer l’autre serveur Vite, puis relancer. |
-
-Le backend démarre sans clé pour permettre de consulter `/docs`, mais refuse
-les questions avec une erreur explicite tant que la clé n’est pas configurée.
-Après modification des documents, relancer l’indexation : les extraits existants
-sont mis à jour et les anciens extraits supprimés. Les données ChromaDB générées
-ne sont pas versionnées. L’adresse API du frontend peut être modifiée dans
-`frontend/.env` à partir de `frontend/.env.example`.
-
-## Limites
-
-- Démonstration locale, sans authentification ni isolation multiutilisateur.
-  Les routes API `/history` sont communes au processus ; l’interface utilise son propre historique local.
-- Le corpus regroupe des documents universitaires de démonstration, parfois anciens :
-  les réponses ne remplacent pas les informations officielles à jour.
-- Les PDF scannés nécessitent un OCR, qui n’est pas inclus.
-- La recherche sélectionne les extraits les plus proches sans seuil de pertinence
-  calibré ; les réponses et les sources doivent être vérifiées.
-- Le modèle d’embeddings est compact et sa qualité en français reste à évaluer.
-- Les questions et extraits sélectionnés sont transmis à Groq.
