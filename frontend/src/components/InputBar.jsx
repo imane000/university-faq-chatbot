@@ -8,7 +8,7 @@ function InputBar({
   // ENTRÉE CLAVIER
   const handleKeyDown = (e) => {
 
-    if (e.key === "Enter") {
+    if (e.key === "Enter" && !e.nativeEvent.isComposing && !isTyping) {
       sendMessage();
     }
 
@@ -28,6 +28,8 @@ function InputBar({
       <input
         type="text"
         placeholder="Posez votre question..."
+        aria-label="Votre question"
+        maxLength={2000}
         value={message}
         onChange={(e) =>
           setMessage(e.target.value)
@@ -46,7 +48,7 @@ function InputBar({
       {/* BUTTON */}
       <button
         onClick={() => sendMessage()}
-        disabled={isTyping}
+        disabled={isTyping || !message.trim()}
         style={{
           backgroundColor:
   isTyping ? "#9ca3af" : "#2563eb",

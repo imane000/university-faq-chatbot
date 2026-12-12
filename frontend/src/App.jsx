@@ -1,253 +1,88 @@
 import { sendMessage as sendToAPI } from "./services/api";
 import { useState, useEffect, useRef } from "react";
-
+import { createConversation, loadConversations } from "./conversations";
 import Sidebar from "./components/Sidebar";
 import ChatBox from "./components/ChatBox";
 import InputBar from "./components/InputBar";
 
 function App() {
-
-  // INPUT
   const [message, setMessage] = useState("");
-
-  // CONVERSATIONS
-  const [conversations, setConversations] =
-    useState(() => {
-
-      const saved =
-        localStorage.getItem("conversations");
-
-      return saved
-        ? JSON.parse(saved)
-        : [
-            {
-              id: 1,
-              title: "Nouvelle conversation",
-              messages: [
-                {
-                  text: "Bonjour 👋",
-                  sender: "bot",
-                },
-              ],
-            },
-          ];
-
-    });
-
-  // CURRENT CONVERSATION
-  const [currentConversationId,
-    setCurrentConversationId] =
-    useState(1);
-
-  // TYPING
-  const [isTyping, setIsTyping] =
-    useState(false);
-
-  // AUTO SCROLL
+  const [conversations, setConversations] = useState(loadConversations);
+  const [currentConversationId, setCurrentConversationId] = useState(null);
+  const [isTyping, setIsTyping] = useState(false);
   const messagesEndRef = useRef(null);
+  const requestPending = useRef(false);
+  const currentConversation = conversations.find(
+    (conversation) => conversation.id === currentConversationId
+  ) || conversations[0];
 
-  // CURRENT CHAT
-  const currentConversation =
-    conversations.find(
-      (conv) =>
-        conv.id === currentConversationId
-    );
-
-  // AUTO SCROLL + SAVE
   useEffect(() => {
-
-    messagesEndRef.current?.scrollIntoView({
-      behavior: "smooth",
-    });
-
-    localStorage.setItem(
-      "conversations",
-      JSON.stringify(conversations)
-    );
-
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    try {
+      localStorage.setItem("conversations", JSON.stringify(conversations));
+    } catch {
+      // The chat remains usable if local storage is blocked or full.
+    }
   }, [conversations, isTyping]);
 
-  // NEW CONVERSATION
   const newConversation = () => {
-
-    const newConv = {
-      id: Date.now(),
-
-      title: "Nouvelle conversation",
-
-      messages: [
-        {
-          text: "Bonjour 👋",
-          sender: "bot",
-        },
-      ],
-    };
-
-    setConversations((prev) => [
-      ...prev,
-      newConv,
-    ]);
-
-    setCurrentConversationId(newConv.id);
-
+    const conversation = createConversation(crypto.randomUUID());
+    setConversations((previous) => [...previous, conversation]);
+    setCurrentConversationId(conversation.id);
   };
 
-  // DELETE CONVERSATION
   const deleteConversation = (id) => {
-
-    const updated =
-      conversations.filter(
-        (conv) => conv.id !== id
-      );
-
-    setConversations(updated);
-
-    if (updated.length > 0) {
-      setCurrentConversationId(
-        updated[0].id
-      );
+    const remaining = conversations.filter((conversation) => conversation.id !== id);
+    if (!remaining.length) {
+      remaining.push(createConversation(crypto.randomUUID()));
     }
-
+    setConversations(remaining);
+    if (currentConversation.id === id) {
+      setCurrentConversationId(remaining[0].id);
+    }
   };
 
-  // SELECT CONVERSATION
-  const selectConversation = (id) => {
+  const selectConversation = (id) => setCurrentConversationId(id);
 
-    setCurrentConversationId(id);
-
-  };
-
-  // QUICK QUESTION
-  const quickQuestion = (question) => {
-
-    setMessage(question);
-
-    setTimeout(() => {
-      sendMessage(question);
-    }, 100);
-
-  };
-
-  // SEND MESSAGE
   const sendMessage = async (customMessage) => {
+    const question = (customMessage ?? message).trim();
+    if (!question || requestPending.current) return;
+    requestPending.current = true;
+    const conversationId = currentConversation.id;
+    const appendMessage = (entry) => setConversations((previous) => previous.map(
+      (conversation) => conversation.id === conversationId
+        ? { ...conversation, messages: [...conversation.messages, entry] }
+        : conversation
+    ));
 
-    const finalMessage =
-      customMessage || message;
-
-    if (finalMessage.trim() === "")
-      return;
-
-    // USER MESSAGE
-    const userMessage = {
-      text: finalMessage,
-      sender: "user",
-    };
-
-    // UPDATE USER MESSAGE
-    setConversations((prev) =>
-      prev.map((conv) => {
-
-        if (
-          conv.id === currentConversationId
-        ) {
-
-          return {
-
-            ...conv,
-
-            title:
-              conv.title ===
-              "Nouvelle conversation"
-                ? finalMessage
-                : conv.title,
-
-            messages: [
-              ...conv.messages,
-              userMessage,
-            ],
-          };
-
-        }
-
-        return conv;
-
-      })
-    );
-
+    setConversations((previous) => previous.map((conversation) =>
+      conversation.id === conversationId
+        ? {
+            ...conversation,
+            title: conversation.title === "Nouvelle conversation" ? question : conversation.title,
+            messages: [...conversation.messages, { text: question, sender: "user" }],
+          }
+        : conversation
+    ));
     setMessage("");
-
     setIsTyping(true);
-
     try {
-
-      const data =
-        await sendToAPI(finalMessage);
-
-      const botMessage = {
-        text: data.response,
-        sender: "bot",
-      };
-
-      setConversations((prev) =>
-        prev.map((conv) => {
-
-          if (
-            conv.id === currentConversationId
-          ) {
-
-            return {
-
-              ...conv,
-
-              messages: [
-                ...conv.messages,
-                botMessage,
-              ],
-            };
-
-          }
-
-          return conv;
-
-        })
-      );
-
+      const data = await sendToAPI(question);
+      appendMessage({ text: data.response, sender: "bot" });
     } catch (error) {
-
-      const errorMessage = {
-        text: "Erreur serveur ❌",
+      appendMessage({
+        text: error instanceof TypeError
+          ? "Connexion au serveur impossible. Vérifiez que le backend est lancé."
+          : error.message || "Une erreur est survenue. Réessayez.",
         sender: "bot",
-      };
-
-      setConversations((prev) =>
-        prev.map((conv) => {
-
-          if (
-            conv.id === currentConversationId
-          ) {
-
-            return {
-
-              ...conv,
-
-              messages: [
-                ...conv.messages,
-                errorMessage,
-              ],
-            };
-
-          }
-
-          return conv;
-
-        })
-      );
-
+      });
+    } finally {
+      requestPending.current = false;
+      setIsTyping(false);
     }
-
-    setIsTyping(false);
-
   };
+
+  const quickQuestion = (question) => sendMessage(question);
 
   return (
 
@@ -277,9 +112,7 @@ function App() {
           newConversation={newConversation}
           quickQuestion={quickQuestion}
           conversations={conversations}
-          currentConversationId={
-            currentConversationId
-          }
+          currentConversationId={currentConversation.id}
           selectConversation={
             selectConversation
           }
