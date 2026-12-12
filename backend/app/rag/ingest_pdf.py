@@ -1,50 +1,27 @@
-from langchain_community.document_loaders import PyPDFLoader
+from hashlib import sha256
 from langchain_text_splitters import RecursiveCharacterTextSplitter
+from pypdf import PdfReader
+from app.config import DATA_DIR
+from app.rag.store import sync_collection
 
-import chromadb
-import os
 
-client = chromadb.PersistentClient(path="./chroma_db")
+def main():
+    splitter = RecursiveCharacterTextSplitter(chunk_size=500, chunk_overlap=50)
+    documents, ids, metadatas = [], [], []
+    for path in sorted(DATA_DIR.glob("*.pdf")):
+        for page_number, page in enumerate(PdfReader(path).pages, start=1):
+            for index, chunk in enumerate(splitter.split_text(page.extract_text() or "")):
+                if not chunk.strip():
+                    continue
+                identity = f"{path.name}:{page_number}:{index}:{chunk}"
+                ids.append("pdf_" + sha256(identity.encode()).hexdigest())
+                documents.append(chunk)
+                metadatas.append({"source": path.name, "page": page_number})
+    if not documents:
+        raise ValueError("Aucun texte PDF trouvé dans backend/data. Les scans nécessitent un OCR.")
+    count = sync_collection("university_documents", documents, ids, metadatas)
+    print(f"PDF indexés : {count} extraits.")
 
-collection = client.get_or_create_collection(
-    name="university_documents"
-)
 
-DATA_PATH = "./data"
-
-text_splitter = RecursiveCharacterTextSplitter(
-    chunk_size=500,
-    chunk_overlap=50
-)
-
-all_chunks = []
-
-for filename in os.listdir(DATA_PATH):
-
-    if filename.endswith(".pdf"):
-
-        file_path = os.path.join(DATA_PATH, filename)
-
-        loader = PyPDFLoader(file_path)
-
-        documents = loader.load()
-
-        chunks = text_splitter.split_documents(documents)
-
-        all_chunks.extend(chunks)
-
-documents_text = []
-ids = []
-
-for index, chunk in enumerate(all_chunks):
-
-    documents_text.append(chunk.page_content)
-
-    ids.append(f"doc_{index}")
-
-collection.add(
-    documents=documents_text,
-    ids=ids
-)
-
-print("PDFs indexés avec succès.")
+if __name__ == "__main__":
+    main()
